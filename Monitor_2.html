@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitor Industrial ESP32</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+<style>
+:root {
+  --bg: #0b0f1a;
+  --bg2: #111827;
+  --bg3: #1a2235;
+  --bg4: #1f2d42;
+  --border: rgba(99,179,237,0.15);
+  --border2: rgba(99,179,237,0.3);
+  --cyan: #38bdf8;
+  --cyan2: #0ea5e9;
+  --cyan3: #7dd3fc;
+  --green: #34d399;
+  --green2: #10b981;
+  --amber: #fbbf24;
+  --red: #f87171;
+  --text: #e2e8f0;
+  --text2: #94a3b8;
+  --text3: #64748b;
+  --font: 'Space Grotesk', sans-serif;
+  --mono: 'JetBrains Mono', monospace;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:var(--font); min-height:100vh; }
+
+/* LAYOUT */
+.app { display:flex; flex-direction:column; min-height:100vh; }
+.topbar {
+  background:var(--bg2);
+  border-bottom:1px solid var(--border);
+  padding:0 24px;
+  height:56px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  position:sticky;
+  top:0;
+  z-index:100;
+}
+.topbar-logo {
+  display:flex; align-items:center; gap:10px;
+}
+.logo-icon {
+  width:32px; height:32px;
+  background:linear-gradient(135deg,#0ea5e9,#38bdf8);
+  border-radius:8px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:16px;
+}
+.logo-text { font-size:15px; font-weight:600; color:var(--cyan3); letter-spacing:.02em; }
+.logo-sub { font-size:11px; color:var(--text3); font-family:var(--mono); }
+.topbar-nav { display:flex; gap:2px; }
+.nav-btn {
+  padding:6px 14px; border-radius:6px; border:none; cursor:pointer;
+  font-family:var(--font); font-size:13px; font-weight:500;
+  transition:all .2s; color:var(--text2); background:transparent;
+}
+.nav-btn:hover { background:var(--bg3); color:var(--text); }
+.nav-btn.active { background:var(--bg4); color:var(--cyan); border:1px solid var(--border2); }
+.topbar-right { display:flex; align-items:center; gap:12px; }
+.status-dot {
+  display:flex; align-items:center; gap:6px;
+  font-size:12px; font-family:var(--mono);
+  color:var(--green);
+}
+.dot { width:7px; height:7px; border-radius:50%; background:var(--green); animation:pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.6;transform:scale(1.3)} }
+.dot.red { background:var(--red); animation:none; }
+.dot.amber { background:var(--amber); animation:none; }
+.equipo-select {
+  background:var(--bg3); border:1px solid var(--border2); color:var(--cyan);
+  padding:5px 10px; border-radius:6px; font-family:var(--mono); font-size:12px; cursor:pointer;
+}
+
+.page { display:none; padding:20px 24px; flex:1; }
+.page.active { display:block; }
+
+/* DASHBOARD */
+.dash-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; }
+.dash-title { font-size:20px; font-weight:600; color:var(--text); }
+.dash-meta { font-size:12px; color:var(--text3); font-family:var(--mono); margin-top:2px; }
+.time-chip {
+  background:var(--bg3); border:1px solid var(--border);
+  padding:4px 10px; border-radius:20px; font-size:11px; font-family:var(--mono); color:var(--cyan);
+}
+
+/* ESTADO EQUIPO BANNER */
+.estado-banner {
+  border-radius:10px; padding:12px 18px;
+  display:flex; align-items:center; justify-content:space-between;
+  margin-bottom:16px;
+  border:1px solid;
+  transition:all .5s;
+}
+.estado-banner.ok { background:rgba(52,211,153,.08); border-color:rgba(52,211,153,.3); }
+.estado-banner.warn { background:rgba(251,191,36,.08); border-color:rgba(251,191,36,.3); }
+.estado-banner.crit { background:rgba(248,113,113,.08); border-color:rgba(248,113,113,.3); }
+.estado-banner.off { background:var(--bg3); border-color:var(--border); }
+.estado-label { font-size:13px; color:var(--text2); }
+.estado-val { font-size:18px; font-weight:700; font-family:var(--mono); }
+.estado-val.ok { color:var(--green); }
+.estado-val.warn { color:var(--amber); }
+.estado-val.crit { color:var(--red); }
+.estado-val.off { color:var(--text3); }
+
+/* SECTION GROUPS */
+.sections-grid {
+  display:grid;
+  grid-template-columns:1fr 1fr 1fr;
+  gap:14px;
+  margin-bottom:16px;
+}
+@media(max-width:1100px){ .sections-grid { grid-template-columns:1fr 1fr; } }
+@media(max-width:700px){ .sections-grid { grid-template-columns:1fr; } }
+
+.section-card {
+  background:var(--bg2);
+  border:1px solid var(--border);
+  border-radius:12px;
+  overflow:hidden;
+}
+.section-header {
+  padding:10px 14px;
+  border-bottom:1px solid var(--border);
+  font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
+  color:var(--cyan); display:flex; align-items:center; gap:6px;
+}
+.section-icon { font-size:14px; }
+
+/* VARIABLE ROWS */
+.var-row {
+  display:flex; align-items:center; padding:8px 14px;
+  border-bottom:1px solid rgba(99,179,237,.07);
+  transition:background .15s;
+}
+.var-row:last-child { border-bottom:none; }
+.var-row:hover { background:rgba(56,189,248,.04); }
+.var-name { flex:1; font-size:12px; color:var(--text2); }
+.var-unit { font-size:10px; color:var(--text3); margin-left:3px; }
+.var-value {
+  font-family:var(--mono); font-size:13px; font-weight:500;
+  min-width:70px; text-align:right;
+  transition:color .3s;
+}
+.var-value.ok { color:var(--cyan3); }
+.var-value.warn { color:var(--amber); }
+.var-value.crit { color:var(--red); }
+.var-value.na { color:var(--text3); }
+.nominal-badge {
+  background:var(--bg4); border:1px solid var(--border);
+  border-radius:4px; padding:2px 6px;
+  font-size:10px; font-family:var(--mono); color:var(--text3);
+  margin-left:6px; white-space:nowrap;
+}
+.nominal-badge.set { color:var(--cyan); border-color:var(--border2); }
+.status-pill {
+  padding:2px 8px; border-radius:20px; font-size:10px; font-weight:600; font-family:var(--mono);
+  margin-left:8px; white-space:nowrap;
+}
+.status-pill.ok { background:rgba(52,211,153,.15); color:var(--green); }
+.status-pill.warn { background:rgba(251,191,36,.15); color:var(--amber); }
+.status-pill.crit { background:rgba(248,113,113,.15); color:var(--red); }
+
+/* GRÁFICO */
+.chart-section {
+  background:var(--bg2); border:1px solid var(--border); border-radius:12px;
+  padding:16px; margin-bottom:14px;
+}
+.chart-controls {
+  display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px;
+}
+.chart-select {
+  background:var(--bg3); border:1px solid var(--border2); color:var(--text);
+  padding:6px 10px; border-radius:6px; font-family:var(--mono); font-size:12px; cursor:pointer; flex:1; min-width:140px;
+}
+.btn {
+  padding:6px 14px; border-radius:6px; border:1px solid var(--border2);
+  background:var(--bg3); color:var(--cyan); font-family:var(--font); font-size:12px; font-weight:500;
+  cursor:pointer; transition:all .2s;
+}
+.btn:hover { background:var(--bg4); border-color:var(--cyan2); }
+.btn.primary { background:linear-gradient(135deg,#0ea5e9,#38bdf8); color:#000; border:none; }
+.btn.primary:hover { opacity:.9; }
+.chart-container { position:relative; height:220px; }
+
+/* INFO BAR */
+.info-bar {
+  background:var(--bg2); border:1px solid var(--border); border-radius:10px;
+  padding:10px 16px; display:flex; gap:24px; flex-wrap:wrap; align-items:center;
+}
+.info-item { display:flex; flex-direction:column; gap:2px; }
+.info-label { font-size:10px; color:var(--text3); text-transform:uppercase; letter-spacing:.08em; }
+.info-value { font-size:13px; font-family:var(--mono); color:var(--cyan); }
+
+/* CONFIG PAGE */
+.config-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+@media(max-width:700px){ .config-grid { grid-template-columns:1fr; } }
+.config-card {
+  background:var(--bg2); border:1px solid var(--border); border-radius:12px; padding:16px;
+}
+.config-card-title {
+  font-size:12px; font-weight:600; color:var(--cyan); letter-spacing:.08em;
+  text-transform:uppercase; margin-bottom:14px; padding-bottom:10px;
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:6px;
+}
+.config-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.config-label { flex:1; font-size:12px; color:var(--text2); }
+.config-input {
+  background:var(--bg3); border:1px solid var(--border2); color:var(--text);
+  padding:6px 10px; border-radius:6px; font-family:var(--mono); font-size:12px;
+  width:100px; text-align:right;
+}
+.config-input:focus { outline:none; border-color:var(--cyan2); }
+.config-unit { font-size:11px; color:var(--text3); width:24px; }
+.config-section-header {
+  font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:.1em;
+  margin:14px 0 8px; padding-top:10px; border-top:1px solid var(--border);
+}
+
+/* TOGGLE */
+.toggle-wrap { display:flex; align-items:center; gap:8px; }
+.toggle {
+  position:relative; width:40px; height:22px; cursor:pointer;
+}
+.toggle input { opacity:0; width:0; height:0; position:absolute; }
+.toggle-slider {
+  position:absolute; top:0; left:0; right:0; bottom:0;
+  background:var(--bg4); border:1px solid var(--border2); border-radius:11px;
+  transition:all .3s;
+}
+.toggle-slider:before {
+  content:''; position:absolute;
+  width:16px; height:16px; border-radius:50%;
+  left:2px; top:2px;
+  background:var(--text3); transition:all .3s;
+}
+.toggle input:checked + .toggle-slider { background:rgba(14,165,233,.3); border-color:var(--cyan2); }
+.toggle input:checked + .toggle-slider:before { transform:translateX(18px); background:var(--cyan); }
+.toggle-label { font-size:12px; color:var(--text2); }
+
+/* NOTIF PAGE */
+.notif-layout { display:grid; grid-template-columns:1fr 360px; gap:14px; }
+@media(max-width:900px){ .notif-layout { grid-template-columns:1fr; } }
+.notif-card { background:var(--bg2); border:1px solid var(--border); border-radius:12px; padding:16px; }
+.notif-title {
+  font-size:12px; font-weight:600; color:var(--cyan); text-transform:uppercase;
+  letter-spacing:.08em; margin-bottom:14px; padding-bottom:10px; border-bottom:1px solid var(--border);
+}
+.personas-table { width:100%; border-collapse:collapse; }
+.personas-table th {
+  font-size:10px; color:var(--text3); text-transform:uppercase; letter-spacing:.08em;
+  padding:6px 10px; text-align:left; border-bottom:1px solid var(--border);
+}
+.personas-table td {
+  padding:8px 10px; font-size:12px; border-bottom:1px solid rgba(99,179,237,.07);
+  color:var(--text2);
+}
+.personas-table tr:hover td { background:rgba(56,189,248,.04); }
+.del-btn {
+  background:rgba(248,113,113,.15); border:1px solid rgba(248,113,113,.3);
+  color:var(--red); border-radius:4px; padding:2px 8px; font-size:11px; cursor:pointer;
+}
+.add-persona-form { display:flex; flex-direction:column; gap:8px; }
+.form-input {
+  background:var(--bg3); border:1px solid var(--border2); color:var(--text);
+  padding:8px 10px; border-radius:6px; font-family:var(--font); font-size:13px; width:100%;
+}
+.form-input:focus { outline:none; border-color:var(--cyan2); }
+
+/* ALARMAS LOG */
+.alarm-item {
+  padding:8px 12px; border-radius:6px; margin-bottom:6px;
+  border-left:3px solid; font-size:12px;
+}
+.alarm-item.warn { border-color:var(--amber); background:rgba(251,191,36,.06); }
+.alarm-item.crit { border-color:var(--red); background:rgba(248,113,113,.06); }
+.alarm-item.ok { border-color:var(--green); background:rgba(52,211,153,.06); }
+.alarm-time { font-family:var(--mono); font-size:10px; color:var(--text3); }
+.alarm-msg { color:var(--text); margin-top:2px; }
+
+/* MODAL / OVERLAY */
+.modal-overlay {
+  position:fixed; inset:0; background:rgba(0,0,0,.7); z-index:200;
+  display:flex; align-items:center; justify-content:center;
+  opacity:0; pointer-events:none; transition:opacity .2s;
+}
+.modal-overlay.open { opacity:1; pointer-events:all; }
+.modal {
+  background:var(--bg2); border:1px solid var(--border2); border-radius:14px;
+  padding:24px; width:380px; max-width:90vw;
+  transform:translateY(20px); transition:transform .2s;
+}
+.modal-overlay.open .modal { transform:translateY(0); }
+.modal-title { font-size:16px; font-weight:600; color:var(--text); margin-bottom:16px; }
+.modal-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
+
+/* SAVE FEEDBACK */
+.save-ok {
+  display:inline-flex; align-items:center; gap:4px;
+  color:var(--green); font-size:12px; opacity:0; transition:opacity .3s;
+}
+.save-ok.show { opacity:1; }
+
+/* SCROLLBAR */
+::-webkit-scrollbar { width:5px; }
+::-webkit-scrollbar-track { background:var(--bg); }
+::-webkit-scrollbar-thumb { background:var(--bg4); border-radius:3px; }
+
+/* SUPABASE CONFIG NOTICE */
+.db-notice {
+  background:rgba(251,191,36,.08); border:1px solid rgba(251,191,36,.3);
+  border-radius:8px; padding:10px 14px; margin-bottom:14px;
+  font-size:12px; color:var(--amber);
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="topbar-logo">
+    <div class="logo-icon">⚡</div>
+    <div>
+      <div class="logo-text">Monitor Industrial</div>
+      <div class="logo-sub">ESP32 · Supabase</div>
+    </div>
+  </div>
+  <div class="topbar-nav">
+    <button class="nav-btn active" onclick="showPage('dashboard')">Dashboard</button>
+    <button class="nav-btn" onclick="showPage('config')">Configuración</button>
+    <button class="nav-btn" onclick="showPage('notif')">Notificaciones</button>
+  </div>
+  <div class="topbar-right">
+    <select class="equipo-select" id="equipo-select" onchange="cambiarEquipo()">
+      <option value="EQ-01">EQ-01 · Compresor A</option>
+      <option value="EQ-02">EQ-02 · Compresor B</option>
+      <option value="EQ-03">EQ-03 · Bomba 1</option>
+      <option value="EQ-04">EQ-04 · Bomba 2</option>
+    </select>
+    <div class="status-dot">
+      <div class="dot" id="conn-dot"></div>
+      <span id="conn-text" style="font-size:11px">Conectando...</span>
+    </div>
+  </div>
+</div>
+
+<!-- ===== DASHBOARD PAGE ===== -->
+<div class="page active" id="page-dashboard">
+
+  <div class="dash-header">
+    <div>
+      <div class="dash-title" id="dash-equipo-title">EQ-01 · Compresor A</div>
+      <div class="dash-meta" id="dash-last-update">Última actualización: —</div>
+    </div>
+    <div class="time-chip" id="dash-clock">--:--:--</div>
+  </div>
+
+  <!-- Estado banner -->
+  <div class="estado-banner off" id="estado-banner">
+    <div>
+      <div class="estado-label">Estado del Equipo</div>
+      <div class="estado-val off" id="estado-val">ESPERANDO DATOS</div>
+    </div>
+    <div style="text-align:right">
+      <div class="estado-label">Modo</div>
+      <div style="font-size:13px;font-family:var(--mono);color:var(--text2)" id="modo-val">—</div>
+    </div>
+  </div>
+
+  <!-- DB Notice if not configured -->
+  <div class="db-notice" id="db-notice">
+    ⚠ Supabase no configurado. Ve a <strong>Configuración → Base de Datos</strong> para ingresar la URL y Key, o activa el <strong>Simulador</strong> para ver datos de prueba.
+  </div>
+
+  <!-- 3 SECTIONS GRID -->
+  <div class="sections-grid">
+
+    <!-- CORRIENTE -->
+    <div class="section-card">
+      <div class="section-header"><span class="section-icon">⚡</span>Corriente</div>
+      <div class="var-row">
+        <span class="var-name">Corriente RMS</span>
+        <span class="var-value na" id="v-i_rms" data-var="i_rms">— <span class="var-unit">A</span></span>
+        <span class="nominal-badge" id="n-i_rms">nom: —</span>
+        <span class="status-pill" id="s-i_rms"></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">Corriente Pico</span>
+        <span class="var-value na" id="v-i_peak" data-var="i_peak">— <span class="var-unit">A</span></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">LRA <span class="var-unit">(Arranque)</span></span>
+        <span class="var-value na" id="v-lra" data-var="lra">— <span class="var-unit">A</span></span>
+        <span class="nominal-badge" id="n-lra">nom: —</span>
+        <span class="status-pill" id="s-lra"></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">RLA <span class="var-unit">(Carga nominal)</span></span>
+        <span class="var-value na" id="v-rla" data-var="rla">— <span class="var-unit">A</span></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">MCCA <span class="var-unit">(Máx. disyuntor)</span></span>
+        <span class="var-value na" id="v-mcca" data-var="mcca">— <span class="var-unit">A</span></span>
+        <span class="nominal-badge" id="n-mcca">nom: —</span>
+        <span class="status-pill" id="s-mcca"></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">THD-I <span class="var-unit">(%)</span></span>
+        <span class="var-value na" id="v-thd_i" data-var="thd_i">— <span class="var-unit">%</span></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">Factor de Cresta I</span>
+        <span class="var-value na" id="v-cf_i" data-var="cf_i">—</span>
+      </div>
+    </div>
+
+    <!-- VOLTAJE -->
+    <div class="section-card">
+      <div class="section-header"><span class="section-icon">🔋</span>Voltaje</div>
+      <div class="var-row">
+        <span class="var-name">Voltaje RMS</span>
+        <span class="var-value na" id="v-v_rms" data-var="v_rms">— <span class="var-unit">V</span></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">Voltaje Pico</span>
+        <span class="var-value na" id="v-v_peak" data-var="v_peak">— <span class="var-unit">V</span></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">THD-V <span class="var-unit">(%)</span></span>
+        <span class="var-value na" id="v-thd_v" data-var="thd_v">— <span class="var-unit">%</span></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">Factor de Cresta V</span>
+        <span class="var-value na" id="v-cf_v" data-var="cf_v">—</span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">Índice de Arranque</span>
+        <span class="var-value na" id="v-idx_arranque" data-var="idx_arranque">—</span>
+      </div>
+    </div>
+
+    <!-- PRESIÓN Y TEMPERATURA -->
+    <div class="section-card">
+      <div class="section-header"><span class="section-icon">🌡</span>Presión & Temperatura</div>
+      <div class="var-row">
+        <span class="var-name">Presión Succión</span>
+        <span class="var-value na" id="v-p_suc" data-var="p_suc">— <span class="var-unit">PSI</span></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">Presión Descarga</span>
+        <span class="var-value na" id="v-p_dis" data-var="p_dis">— <span class="var-unit">PSI</span></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">Temperatura Succión</span>
+        <span class="var-value na" id="v-t_suc" data-var="t_suc">— <span class="var-unit">°C</span></span>
+      </div>
+      <div class="var-row">
+        <span class="var-name">Temperatura Descarga</span>
+        <span class="var-value na" id="v-t_dis" data-var="t_dis">— <span class="var-unit">°C</span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- GRÁFICO -->
+  <div class="chart-section">
+    <div style="font-size:12px;font-weight:600;color:var(--cyan);text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px;">
+      📈 Gráfico de Tendencia
+    </div>
+    <div class="chart-controls">
+      <select class="chart-select" id="var1-select">
+        <option value="i_rms">Corriente RMS (A)</option>
+        <option value="i_peak">Corriente Pico (A)</option>
+        <option value="lra">LRA (A)</option>
+        <option value="rla">RLA (A)</option>
+        <option value="mcca">MCCA (A)</option>
+        <option value="thd_i">THD-I (%)</option>
+        <option value="cf_i">Factor Cresta I</option>
+        <option value="v_rms">Voltaje RMS (V)</option>
+        <option value="v_peak">Voltaje Pico (V)</option>
+        <option value="thd_v">THD-V (%)</option>
+        <option value="cf_v">Factor Cresta V</option>
+        <option value="idx_arranque">Índice Arranque</option>
+        <option value="p_suc">Presión Succión (PSI)</option>
+        <option value="p_dis">Presión Descarga (PSI)</option>
+        <option value="t_suc">Temp. Succión (°C)</option>
+        <option value="t_dis">Temp. Descarga (°C)</option>
+      </select>
+      <select class="chart-select" id="var2-select">
+        <option value="">— Variable 2 (opcional) —</option>
+        <option value="i_rms">Corriente RMS (A)</option>
+        <option value="v_rms">Voltaje RMS (V)</option>
+        <option value="thd_i">THD-I (%)</option>
+        <option value="thd_v">THD-V (%)</option>
+        <option value="p_suc">Presión Succión (PSI)</option>
+        <option value="p_dis">Presión Descarga (PSI)</option>
+        <option value="t_suc">Temp. Succión (°C)</option>
+        <option value="t_dis">Temp. Descarga (°C)</option>
+      </select>
+      <button class="btn" onclick="refreshChart()">↻ Actualizar</button>
+      <button class="btn primary" onclick="openExportModal()">⬇ Exportar Excel</button>
+    </div>
+    <div class="chart-container">
+      <canvas id="main-chart"></canvas>
+    </div>
+  </div>
+
+  <!-- INFO BAR -->
+  <div class="info-bar">
+    <div class="info-item">
+      <div class="info-label">Base de Datos</div>
+      <div class="info-value" id="db-status-text">No configurada</div>
+    </div>
+    <div class="info-item">
+      <div class="info-label">Última Lectura</div>
+      <div class="info-value" id="last-reading-time">—</div>
+    </div>
+    <div class="info-item">
+      <div class="info-label">Frecuencia</div>
+      <div class="info-value" id="freq-text">— s</div>
+    </div>
+    <div class="info-item">
+      <div class="info-label">Simulador</div>
+      <div class="info-value" id="sim-status-text" style="color:var(--amber)">Inactivo</div>
+    </div>
+    <div class="info-item">
+      <div class="info-label">Registros Hoy</div>
+      <div class="info-value" id="records-today">0</div>
+    </div>
+  </div>
+</div><!-- /dashboard -->
+
+
+<!-- ===== CONFIG PAGE ===== -->
+<div class="page" id="page-config">
+  <div class="dash-header">
+    <div>
+      <div class="dash-title">Configuración del Sistema</div>
+      <div class="dash-meta">Valores nominales, tolerancias y conexión</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span class="save-ok" id="save-ok">✓ Guardado</span>
+      <button class="btn primary" onclick="saveConfig()">Guardar Configuración</button>
+    </div>
+  </div>
+
+  <div class="config-grid">
+
+    <!-- VALORES NOMINALES CORRIENTE -->
+    <div class="config-card">
+      <div class="config-card-title">⚡ Valores Nominales — Corriente</div>
+
+      <div class="config-row">
+        <span class="config-label">LRA (Corriente Arranque)</span>
+        <input type="number" class="config-input" id="cfg-lra-nom" placeholder="0" step="0.1">
+        <span class="config-unit">A</span>
+      </div>
+      <div class="config-row">
+        <span class="config-label">RLA (Corriente Carga)</span>
+        <input type="number" class="config-input" id="cfg-rla-nom" placeholder="0" step="0.1">
+        <span class="config-unit">A</span>
+      </div>
+      <div class="config-row">
+        <span class="config-label">MCCA (Máx. Disyuntor)</span>
+        <input type="number" class="config-input" id="cfg-mcca-nom" placeholder="0" step="0.1">
+        <span class="config-unit">A</span>
+      </div>
+
+      <div class="config-section-header">⚠ Tolerancias (%)</div>
+      <div class="config-row">
+        <span class="config-label">Tolerancia Advertencia</span>
+        <input type="number" class="config-input" id="cfg-tol-warn" value="10" step="1" min="1" max="50">
+        <span class="config-unit">%</span>
+      </div>
+      <div class="config-row">
+        <span class="config-label">Tolerancia Crítica</span>
+        <input type="number" class="config-input" id="cfg-tol-crit" value="20" step="1" min="1" max="100">
+        <span class="config-unit">%</span>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-top:6px;padding:8px;background:var(--bg3);border-radius:6px;">
+        Los umbrales se calculan automáticamente: <br>
+        Advertencia = Nominal × (1 + Tolerancia/100) <br>
+        Crítico = Nominal × (1 + Tolerancia Crítica/100)
+      </div>
+    </div>
+
+    <!-- VALORES NOMINALES VOLTAJE/OTROS -->
+    <div class="config-card">
+      <div class="config-card-title">🔋 Umbrales — Calidad Eléctrica</div>
+
+      <div class="config-row">
+        <span class="config-label">THD-I Máx. permitido</span>
+        <input type="number" class="config-input" id="cfg-thd-i-max" value="15" step="1">
+        <span class="config-unit">%</span>
+      </div>
+      <div class="config-row">
+        <span class="config-label">THD-V Máx. permitido</span>
+        <input type="number" class="config-input" id="cfg-thd-v-max" value="8" step="1">
+        <span class="config-unit">%</span>
+      </div>
+      <div class="config-row">
+        <span class="config-label">Factor de Cresta Máx.</span>
+        <input type="number" class="config-input" id="cfg-cf-max" value="1.8" step="0.1">
+        <span class="config-unit"></span>
+      </div>
+
+      <div class="config-section-header">🌡 Umbrales — Presión & Temperatura</div>
+      <div class="config-row">
+        <span class="config-label">Presión Succión Mín.</span>
+        <input type="number" class="config-input" id="cfg-p-suc-min" value="20" step="1">
+        <span class="config-unit">PSI</span>
+      </div>
+      <div class="config-row">
+        <span class="config-label">Presión Descarga Máx.</span>
+        <input type="number" class="config-input" id="cfg-p-dis-max" value="400" step="1">
+        <span class="config-unit">PSI</span>
+      </div>
+      <div class="config-row">
+        <span class="config-label">Temperatura Descarga Máx.</span>
+        <input type="number" class="config-input" id="cfg-t-dis-max" value="80" step="1">
+        <span class="config-unit">°C</span>
+      </div>
+    </div>
+
+    <!-- EQUIPO -->
+    <div class="config-card">
+      <div class="config-card-title">🔧 Información del Equipo</div>
+
+      <div class="config-row">
+        <span class="config-label">ID del Equipo</span>
+        <input type="text" class="config-input" id="cfg-equipo-id" value="EQ-01" style="width:120px;text-align:left">
+      </div>
+      <div class="config-row">
+        <span class="config-label">Nombre</span>
+        <input type="text" class="config-input" id="cfg-equipo-nombre" value="Compresor A" style="width:140px;text-align:left">
+      </div>
+      <div class="config-row">
+        <span class="config-label">Tipo</span>
+        <select class="config-input" id="cfg-tipo" style="width:140px;text-align:left">
+          <option>Compresor</option>
+          <option>Bomba de Agua</option>
+          <option>Otro</option>
+        </select>
+      </div>
+      <div class="config-row">
+        <span class="config-label">Frecuencia de lectura</span>
+        <input type="number" class="config-input" id="cfg-freq" value="10" min="1" step="1">
+        <span class="config-unit">s</span>
+      </div>
+    </div>
+
+    <!-- BASE DE DATOS + SIMULADOR -->
+    <div class="config-card">
+      <div class="config-card-title">🗄 Conexión Supabase</div>
+
+      <div class="config-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+        <span class="config-label">URL del Proyecto</span>
+        <input type="text" class="config-input" id="cfg-sb-url" placeholder="https://xxxx.supabase.co" style="width:100%;text-align:left">
+      </div>
+      <div class="config-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+        <span class="config-label">API Key (anon/public)</span>
+        <input type="password" class="config-input" id="cfg-sb-key" placeholder="eyJhbGci..." style="width:100%;text-align:left">
+      </div>
+      <button class="btn" style="width:100%;margin-top:8px" onclick="testConnection()">Probar Conexión</button>
+
+      <div class="config-section-header">🤖 Simulador ESP32</div>
+      <div class="config-row">
+        <span class="config-label">Activar Simulador</span>
+        <label class="toggle">
+          <input type="checkbox" id="cfg-sim-active" onchange="toggleSimulador()">
+          <div class="toggle-slider"></div>
+        </label>
+      </div>
+      <div class="config-row">
+        <span class="config-label">Variación (%)</span>
+        <input type="number" class="config-input" id="cfg-sim-var" value="5" min="1" max="50" step="1">
+        <span class="config-unit">%</span>
+      </div>
+      <div class="config-row">
+        <span class="config-label">Valor Base (escala)</span>
+        <input type="number" class="config-input" id="cfg-sim-base" value="1.0" min="0.1" max="5" step="0.1">
+        <span class="config-unit">×</span>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-top:6px;padding:8px;background:var(--bg3);border-radius:6px;">
+        El simulador genera lecturas con valores base × escala ± variación%, replicando el comportamiento del ESP32 en campo.
+      </div>
+    </div>
+
+    <!-- CORREO / SMTP -->
+    <div class="config-card">
+      <div class="config-card-title">📧 Notificaciones por Correo</div>
+      <div style="font-size:11px;color:var(--amber);padding:8px;background:rgba(251,191,36,.08);border-radius:6px;margin-bottom:10px;">
+        ⚠ La función de correo se ejecuta desde el ESP32 o un servidor externo. Aquí se configuran los parámetros que el ESP32 leerá desde Supabase.
+      </div>
+      <div class="config-row">
+        <span class="config-label">Relé de corte (pin GPIO)</span>
+        <input type="number" class="config-input" id="cfg-relay-pin" value="26" step="1" min="0" max="39">
+        <span class="config-unit"></span>
+      </div>
+      <div class="config-row">
+        <span class="config-label">Activar relé en crítico</span>
+        <label class="toggle">
+          <input type="checkbox" id="cfg-relay-active" checked>
+          <div class="toggle-slider"></div>
+        </label>
+      </div>
+      <div class="config-row">
+        <span class="config-label">Silenciar alarmas (min)</span>
+        <input type="number" class="config-input" id="cfg-mute-min" value="30" step="5" min="0">
+        <span class="config-unit">min</span>
+      </div>
+    </div>
+
+  </div>
+</div><!-- /config -->
+
+
+<!-- ===== NOTIF PAGE ===== -->
+<div class="page" id="page-notif">
+  <div class="dash-header">
+    <div>
+      <div class="dash-title">Notificaciones & Alarmas</div>
+      <div class="dash-meta">Gestión de personas a notificar y registro de eventos</div>
+    </div>
+    <button class="btn primary" onclick="openAddPersonaModal()">+ Agregar Persona</button>
+  </div>
+
+  <div class="notif-layout">
+    <!-- PERSONAS TABLE -->
+    <div class="notif-card">
+      <div class="notif-title">👥 Personas a Notificar</div>
+      <table class="personas-table">
+        <thead>
+          <tr>
+            <th>Nombre</th>
+            <th>Cargo</th>
+            <th>Correo</th>
+            <th>Teléfono</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="personas-tbody">
+          <tr><td colspan="5" style="color:var(--text3);text-align:center;padding:20px;">
+            No hay personas registradas
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ALARMAS LOG -->
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="notif-card">
+        <div class="notif-title">🔔 Registro de Alarmas</div>
+        <div id="alarmas-log">
+          <div style="color:var(--text3);font-size:12px;text-align:center;padding:16px;">
+            Sin alarmas registradas
+          </div>
+        </div>
+      </div>
+      <div class="notif-card">
+        <div class="notif-title">📊 Estadísticas del Día</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div style="background:var(--bg3);border-radius:8px;padding:12px;text-align:center;">
+            <div style="font-size:22px;font-weight:700;font-family:var(--mono);color:var(--amber)" id="stat-warn">0</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:2px;">Advertencias</div>
+          </div>
+          <div style="background:var(--bg3);border-radius:8px;padding:12px;text-align:center;">
+            <div style="font-size:22px;font-weight:700;font-family:var(--mono);color:var(--red)" id="stat-crit">0</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:2px;">Críticos</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div><!-- /notif -->
+
+</div><!-- /app -->
+
+<!-- MODALES -->
+<!-- Agregar persona -->
+<div class="modal-overlay" id="modal-persona">
+  <div class="modal">
+    <div class="modal-title">Agregar Persona a Notificar</div>
+    <div class="add-persona-form">
+      <input type="text" class="form-input" id="p-nombre" placeholder="Nombre completo">
+      <input type="text" class="form-input" id="p-apellido" placeholder="Apellido">
+      <input type="text" class="form-input" id="p-cargo" placeholder="Cargo">
+      <input type="email" class="form-input" id="p-correo" placeholder="correo@empresa.com">
+      <input type="tel" class="form-input" id="p-telefono" placeholder="+1 (809) 555-0000">
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modal-persona')">Cancelar</button>
+      <button class="btn primary" onclick="addPersona()">Agregar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Exportar -->
+<div class="modal-overlay" id="modal-export">
+  <div class="modal">
+    <div class="modal-title">Exportar Datos a Excel</div>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:4px;">Fecha inicio</div>
+        <input type="date" class="form-input" id="exp-fecha-inicio">
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:4px;">Fecha fin</div>
+        <input type="date" class="form-input" id="exp-fecha-fin">
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:6px;">Variables a exportar (múltiple selección)</div>
+        <select multiple class="form-input" id="exp-variables" style="height:130px;">
+          <option value="all" selected>Todas las variables</option>
+          <option value="i_rms">Corriente RMS</option>
+          <option value="i_peak">Corriente Pico</option>
+          <option value="lra">LRA</option>
+          <option value="rla">RLA</option>
+          <option value="mcca">MCCA</option>
+          <option value="thd_i">THD-I</option>
+          <option value="cf_i">Factor Cresta I</option>
+          <option value="v_rms">Voltaje RMS</option>
+          <option value="v_peak">Voltaje Pico</option>
+          <option value="thd_v">THD-V</option>
+          <option value="cf_v">Factor Cresta V</option>
+          <option value="idx_arranque">Índice Arranque</option>
+          <option value="p_suc">Presión Succión</option>
+          <option value="p_dis">Presión Descarga</option>
+          <option value="t_suc">Temp. Succión</option>
+          <option value="t_dis">Temp. Descarga</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modal-export')">Cancelar</button>
+      <button class="btn primary" onclick="exportarCSV()">Exportar CSV</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===================== ESTADO GLOBAL =====================
+// Credenciales de Supabase incrustadas (modifica aquí si cambian)
+const STATE = {
+  equipo: 'EQ-01',
+  supabaseUrl: 'https://ykreaqojemndjjuyaawo.supabase.co',   // <-- TU URL
+  supabaseKey: 'sb_publishable_U5qzjg16AgVwMxW_MuhqJQ_64enABHs', // <-- TU CLAVE ANÓNIMA
+  simulatorActive: false,   // Simulador desactivado por defecto
+  simInterval: null,
+  pollingInterval: null,
+  config: {
+    lra_nom: 0, rla_nom: 0, mcca_nom: 0,
+    tol_warn: 10, tol_crit: 20,
+    thd_i_max: 15, thd_v_max: 8, cf_max: 1.8,
+    p_suc_min: 20, p_dis_max: 400, t_dis_max: 80,
+    freq: 10, sim_var: 5, sim_base: 1.0,
+    relay_active: true, relay_pin: 26, mute_min: 30
+  },
+  personas: [],
+  alarmas: [],
+  lastData: null,
+  chartData: [],
+  chart: null,
+  warnCount: 0, critCount: 0
+};
+
+// ===================== INIT =====================
+window.onload = () => {
+  loadFromStorage();
+  initChart();
+  startClock();
+  setInterval(updateClock, 1000);
+  if (STATE.simulatorActive) startSimulador();
+  else if (STATE.supabase) startPolling();
+};
+
+function loadFromStorage() {
+  try {
+    const saved = localStorage.getItem('monitor_config');
+    if (saved) {
+      const d = JSON.parse(saved);
+      Object.assign(STATE.config, d.config || {});
+      // Si hay credenciales guardadas, úsalas; si no, mantén las del STATE
+      STATE.supabaseUrl = d.supabaseUrl || STATE.supabaseUrl;
+      STATE.supabaseKey = d.supabaseKey || STATE.supabaseKey;
+      STATE.simulatorActive = (d.simulatorActive !== undefined) ? d.simulatorActive : STATE.simulatorActive;
+      STATE.personas = d.personas || [];
+    }
+    applyConfigToUI();
+    if (STATE.supabaseUrl && STATE.supabaseKey) initSupabase();
+    renderPersonas();
+    updateSimStatus();
+  } catch(e) { console.error('Error loading storage:', e); }
+}
+
+function saveToStorage() {
+  const d = {
+    config: STATE.config,
+    supabaseUrl: STATE.supabaseUrl,
+    supabaseKey: STATE.supabaseKey,
+    simulatorActive: STATE.simulatorActive,
+    personas: STATE.personas
+  };
+  localStorage.setItem('monitor_config', JSON.stringify(d));
+}
+
+function applyConfigToUI() {
+  const c = STATE.config;
+  setVal('cfg-lra-nom', c.lra_nom || '');
+  setVal('cfg-rla-nom', c.rla_nom || '');
+  setVal('cfg-mcca-nom', c.mcca_nom || '');
+  setVal('cfg-tol-warn', c.tol_warn);
+  setVal('cfg-tol-crit', c.tol_crit);
+  setVal('cfg-thd-i-max', c.thd_i_max);
+  setVal('cfg-thd-v-max', c.thd_v_max);
+  setVal('cfg-cf-max', c.cf_max);
+  setVal('cfg-p-suc-min', c.p_suc_min);
+  setVal('cfg-p-dis-max', c.p_dis_max);
+  setVal('cfg-t-dis-max', c.t_dis_max);
+  setVal('cfg-freq', c.freq);
+  setVal('cfg-sim-var', c.sim_var);
+  setVal('cfg-sim-base', c.sim_base);
+  setVal('cfg-relay-pin', c.relay_pin);
+  setVal('cfg-mute-min', c.mute_min);
+  setVal('cfg-sb-url', STATE.supabaseUrl);
+  setVal('cfg-sb-key', STATE.supabaseKey);
+  document.getElementById('cfg-sim-active').checked = STATE.simulatorActive;
+  document.getElementById('cfg-relay-active').checked = c.relay_active;
+  updateNominalBadges();
+}
+
+function setVal(id, val) {
+  const el = document.getElementById(id);
+  if(el) el.value = val;
+}
+
+// ===================== NAVEGACIÓN =====================
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  event.target.classList.add('active');
+}
+
+function cambiarEquipo() {
+  const sel = document.getElementById('equipo-select');
+  STATE.equipo = sel.value;
+  document.getElementById('dash-equipo-title').textContent = sel.options[sel.selectedIndex].text;
+  // Al cambiar de equipo, forzar actualización de datos
+  if (STATE.supabase && !STATE.simulatorActive) {
+    fetchLatestData();
+  }
+}
+
+// ===================== SUPABASE =====================
+function initSupabase() {
+  if (!STATE.supabaseUrl || !STATE.supabaseKey) return;
+  try {
+    STATE.supabase = supabase.createClient(STATE.supabaseUrl, STATE.supabaseKey);
+    setDbStatus(true);
+    document.getElementById('db-notice').style.display = 'none';
+    // Iniciar polling solo si no está activo el simulador
+    if (!STATE.simulatorActive) startPolling();
+  } catch(e) {
+    setDbStatus(false);
+    console.error('Supabase init error:', e);
+  }
+}
+
+async function testConnection() {
+  const url = document.getElementById('cfg-sb-url').value.trim();
+  const key = document.getElementById('cfg-sb-key').value.trim();
+  if (!url || !key) { alert('Ingresa URL y Key de Supabase'); return; }
+  try {
+    const client = supabase.createClient(url, key);
+    const { error } = await client.from('lecturas').select('id').limit(1);
+    if (error && error.code !== 'PGRST116') throw error;
+    alert('✓ Conexión exitosa con Supabase');
+    STATE.supabaseUrl = url;
+    STATE.supabaseKey = key;
+    initSupabase();
+  } catch(e) {
+    alert('✗ Error de conexión: ' + e.message);
+  }
+}
+
+function setDbStatus(ok) {
+  const dot = document.getElementById('conn-dot');
+  const txt = document.getElementById('conn-text');
+  const dbTxt = document.getElementById('db-status-text');
+  if (ok) {
+    dot.className = 'dot';
+    txt.textContent = 'Online';
+    dbTxt.textContent = 'Supabase OK';
+    dbTxt.style.color = 'var(--green)';
+  } else {
+    dot.className = 'dot red';
+    txt.textContent = 'Sin conexión';
+    dbTxt.textContent = 'Sin conexión';
+    dbTxt.style.color = 'var(--red)';
+  }
+}
+
+// ===================== POLLING =====================
+function startPolling() {
+  stopPolling();
+  const freq = (STATE.config.freq || 10) * 1000;
+  fetchLatestData();
+  STATE.pollingInterval = setInterval(fetchLatestData, freq);
+  document.getElementById('freq-text').textContent = STATE.config.freq + ' s';
+}
+
+function stopPolling() {
+  if (STATE.pollingInterval) clearInterval(STATE.pollingInterval);
+}
+
+async function fetchLatestData() {
+  if (!STATE.supabase) return;
+  try {
+    const { data, error } = await STATE.supabase
+      .from('lecturas')
+      .select('*')
+      .eq('equipo_id', STATE.equipo)
+      .order('created_at', { ascending: false })
+      .limit(1);
+    if (error) throw error;
+    if (data && data.length > 0) {
+      updateDashboard(data[0]);
+      STATE.lastData = data[0];
+      // También agregar al gráfico si no existe ya (mantener hasta 200 puntos)
+      const exists = STATE.chartData.some(d => d.created_at === data[0].created_at);
+      if (!exists) {
+        STATE.chartData.push(data[0]);
+        if (STATE.chartData.length > 200) STATE.chartData.shift();
+        refreshChart();
+      }
+      document.getElementById('db-notice').style.display = 'none';
+    }
+  } catch(e) {
+    console.error('Fetch error:', e);
+  }
+}
+
+// ===================== SIMULADOR =====================
+const SIM_BASE = {
+  i_rms: 15, i_peak: 21, lra: 90, rla: 16, mcca: 25,
+  thd_i: 8, cf_i: 1.41,
+  v_rms: 220, v_peak: 311, thd_v: 4, cf_v: 1.41, idx_arranque: 6.5,
+  p_suc: 35, p_dis: 250, t_suc: 15, t_dis: 55
+};
+
+function toggleSimulador() {
+  const active = document.getElementById('cfg-sim-active').checked;
+  STATE.simulatorActive = active;
+  if (active) startSimulador(); else stopSimulador();
+  updateSimStatus();
+}
+
+function startSimulador() {
+  stopSimulador();
+  STATE.simulatorActive = true;
+  generateSimData();
+  const freq = (STATE.config.freq || 10) * 1000;
+  STATE.simInterval = setInterval(generateSimData, freq);
+  document.getElementById('conn-dot').className = 'dot amber';
+  document.getElementById('conn-text').textContent = 'Simulador';
+  document.getElementById('db-notice').style.display = 'none';
+}
+
+function stopSimulador() {
+  if (STATE.simInterval) clearInterval(STATE.simInterval);
+  STATE.simInterval = null;
+  STATE.simulatorActive = false;
+  // Si hay Supabase configurado, volver a modo real
+  if (STATE.supabase) {
+    startPolling();
+    document.getElementById('conn-dot').className = 'dot';
+    document.getElementById('conn-text').textContent = 'Online';
+  }
+}
+
+function generateSimData() {
+  const varp = parseFloat(document.getElementById('cfg-sim-var').value) / 100 || 0.05;
+  const base = parseFloat(document.getElementById('cfg-sim-base').value) || 1.0;
+  const rnd = (nom) => nom * base * (1 + (Math.random() * 2 - 1) * varp);
+  const data = {};
+  for (const [k, v] of Object.entries(SIM_BASE)) data[k] = rnd(v);
+  data.estado = 'OPERANDO (SIM)';
+  data.equipo_id = STATE.equipo;
+  data.created_at = new Date().toISOString();
+  updateDashboard(data);
+  STATE.lastData = data;
+  STATE.chartData.push({ ...data });
+  if (STATE.chartData.length > 60) STATE.chartData.shift();
+  if (STATE.chart) refreshChart();
+  // Opcional: subir a Supabase si está configurado (comentado para no mezclar)
+  // if (STATE.supabase) uploadToSupabase(data);
+}
+
+async function uploadToSupabase(data) {
+  try {
+    const row = { ...data };
+    delete row.created_at;
+    await STATE.supabase.from('lecturas').insert([row]);
+    incrementRecordsToday();
+  } catch(e) {}
+}
+
+function updateSimStatus() {
+  const txt = document.getElementById('sim-status-text');
+  if (STATE.simulatorActive) {
+    txt.textContent = 'Activo';
+    txt.style.color = 'var(--green)';
+  } else {
+    txt.textContent = 'Inactivo';
+    txt.style.color = 'var(--amber)';
+  }
+}
+
+// ===================== DASHBOARD UPDATE =====================
+function updateDashboard(data) {
+  const now = new Date();
+  document.getElementById('dash-last-update').textContent = 'Última actualización: ' + now.toLocaleTimeString('es');
+  document.getElementById('last-reading-time').textContent = now.toLocaleTimeString('es');
+
+  const vars = ['i_rms','i_peak','lra','rla','mcca','thd_i','cf_i','v_rms','v_peak','thd_v','cf_v','idx_arranque','p_suc','p_dis','t_suc','t_dis'];
+  vars.forEach(key => {
+    const el = document.getElementById('v-' + key);
+    if (!el) return;
+    const val = data[key];
+    if (val === undefined || val === null) return;
+    const unit = el.querySelector('.var-unit') ? el.querySelector('.var-unit').outerHTML : '';
+    const st = getVarStatus(key, val);
+    el.innerHTML = val.toFixed(2) + ' ' + unit;
+    el.className = 'var-value ' + st;
+    const pill = document.getElementById('s-' + key);
+    if (pill) {
+      pill.textContent = st === 'ok' ? 'OK' : st === 'warn' ? 'ADVERTENCIA' : st === 'crit' ? 'CRÍTICO' : '';
+      pill.className = 'status-pill ' + (st !== 'na' ? st : '');
+    }
+  });
+
+  updateEstadoBanner(data);
+  checkAlarmas(data);
+}
+
+function getVarStatus(key, val) {
+  const c = STATE.config;
+  if (key === 'lra' && c.lra_nom > 0) {
+    if (val > c.lra_nom * (1 + c.tol_crit/100)) return 'crit';
+    if (val > c.lra_nom * (1 + c.tol_warn/100)) return 'warn';
+    return 'ok';
+  }
+  if (key === 'rla' && c.rla_nom > 0) {
+    if (val > c.rla_nom * (1 + c.tol_crit/100)) return 'crit';
+    if (val > c.rla_nom * (1 + c.tol_warn/100)) return 'warn';
+    return 'ok';
+  }
+  if (key === 'mcca' && c.mcca_nom > 0) {
+    if (val > c.mcca_nom * (1 + c.tol_crit/100)) return 'crit';
+    if (val > c.mcca_nom * (1 + c.tol_warn/100)) return 'warn';
+    return 'ok';
+  }
+  if (key === 'thd_i') return val > c.thd_i_max * 1.5 ? 'crit' : val > c.thd_i_max ? 'warn' : 'ok';
+  if (key === 'thd_v') return val > c.thd_v_max * 1.5 ? 'crit' : val > c.thd_v_max ? 'warn' : 'ok';
+  if (key === 'p_suc') return val < c.p_suc_min * 0.5 ? 'crit' : val < c.p_suc_min ? 'warn' : 'ok';
+  if (key === 'p_dis') return val > c.p_dis_max * 1.2 ? 'crit' : val > c.p_dis_max ? 'warn' : 'ok';
+  if (key === 't_dis') return val > c.t_dis_max * 1.2 ? 'crit' : val > c.t_dis_max ? 'warn' : 'ok';
+  return 'ok';
+}
+
+function updateEstadoBanner(data) {
+  const banner = document.getElementById('estado-banner');
+  const val = document.getElementById('estado-val');
+  const modo = document.getElementById('modo-val');
+
+  const estado = data.estado || 'DESCONOCIDO';
+  val.textContent = estado;
+  modo.textContent = STATE.simulatorActive ? 'SIMULADOR' : 'EN VIVO';
+
+  const hasCrit = ['lra','mcca','thd_i','thd_v','p_suc','p_dis','t_dis'].some(k =>
+    data[k] !== undefined && getVarStatus(k, data[k]) === 'crit');
+  const hasWarn = !hasCrit && ['lra','mcca','thd_i','thd_v','p_suc','p_dis','t_dis'].some(k =>
+    data[k] !== undefined && getVarStatus(k, data[k]) === 'warn');
+
+  banner.className = 'estado-banner ' + (hasCrit ? 'crit' : hasWarn ? 'warn' : 'ok');
+  val.className = 'estado-val ' + (hasCrit ? 'crit' : hasWarn ? 'warn' : 'ok');
+}
+
+function updateNominalBadges() {
+  const c = STATE.config;
+  const setB = (id, val, unit) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (val > 0) {
+      el.textContent = 'nom: ' + val + ' ' + unit;
+      el.className = 'nominal-badge set';
+    } else {
+      el.textContent = 'nom: —';
+      el.className = 'nominal-badge';
+    }
+  };
+  setB('n-lra', c.lra_nom, 'A');
+  setB('n-i_rms', c.rla_nom, 'A');
+  setB('n-mcca', c.mcca_nom, 'A');
+}
+
+// ===================== ALARMAS =====================
+function checkAlarmas(data) {
+  const vars = ['lra','mcca','thd_i','thd_v','p_suc','p_dis','t_dis'];
+  vars.forEach(k => {
+    if (data[k] === undefined) return;
+    const st = getVarStatus(k, data[k]);
+    if (st === 'crit' || st === 'warn') {
+      addAlarma(st, k, data[k]);
+      if (st === 'crit') STATE.critCount++;
+      else STATE.warnCount++;
+    }
+  });
+  document.getElementById('stat-warn').textContent = STATE.warnCount;
+  document.getElementById('stat-crit').textContent = STATE.critCount;
+}
+
+function addAlarma(type, variable, value) {
+  const log = document.getElementById('alarmas-log');
+  const names = {
+    lra:'LRA', mcca:'MCCA', thd_i:'THD-I', thd_v:'THD-V',
+    p_suc:'Presión Succión', p_dis:'Presión Descarga', t_dis:'Temp. Descarga'
+  };
+  const item = document.createElement('div');
+  item.className = 'alarm-item ' + type;
+  const time = new Date().toLocaleTimeString('es');
+  item.innerHTML = `<div class="alarm-time">${time} · ${STATE.equipo}</div>
+    <div class="alarm-msg">${type === 'crit' ? '🔴 CRÍTICO' : '🟡 Advertencia'}: ${names[variable] || variable} = ${value.toFixed(2)}</div>`;
+  if (log.children.length === 1 && log.children[0].textContent.includes('Sin alarmas')) log.innerHTML = '';
+  log.insertBefore(item, log.firstChild);
+  if (log.children.length > 20) log.removeChild(log.lastChild);
+}
+
+// ===================== CHART =====================
+function initChart() {
+  const ctx = document.getElementById('main-chart').getContext('2d');
+  STATE.chart = new Chart(ctx, {
+    type: 'line',
+    data: { datasets: [] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      animation: false,
+      scales: {
+        x: {
+          type: 'time',
+          time: { unit: 'minute', displayFormats: { minute: 'HH:mm' } },
+          grid: { color: 'rgba(99,179,237,0.08)' },
+          ticks: { color: '#64748b', font: { family: "'JetBrains Mono', monospace", size: 10 } }
+        },
+        y: {
+          grid: { color: 'rgba(99,179,237,0.08)' },
+          ticks: { color: '#64748b', font: { family: "'JetBrains Mono', monospace", size: 10 } }
+        }
+      },
+      plugins: {
+        legend: { labels: { color: '#94a3b8', font: { family: "'Space Grotesk', sans-serif", size: 11 } } }
+      }
+    }
+  });
+}
+
+function refreshChart() {
+  const var1 = document.getElementById('var1-select').value;
+  const var2 = document.getElementById('var2-select').value;
+  if (!STATE.chart || STATE.chartData.length === 0) return;
+
+  const labels = STATE.chartData.map(d => new Date(d.created_at));
+  const datasets = [{
+    label: document.getElementById('var1-select').options[document.getElementById('var1-select').selectedIndex].text,
+    data: STATE.chartData.map((d,i) => ({ x: labels[i], y: d[var1] || 0 })),
+    borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,.1)',
+    borderWidth: 1.5, pointRadius: 2, tension: 0.3
+  }];
+
+  if (var2) {
+    datasets.push({
+      label: document.getElementById('var2-select').options[document.getElementById('var2-select').selectedIndex].text,
+      data: STATE.chartData.map((d,i) => ({ x: labels[i], y: d[var2] || 0 })),
+      borderColor: '#34d399', backgroundColor: 'rgba(52,211,153,.1)',
+      borderWidth: 1.5, pointRadius: 2, tension: 0.3,
+      yAxisID: 'y2'
+    });
+    STATE.chart.options.scales.y2 = {
+      position: 'right', grid: { drawOnChartArea: false },
+      ticks: { color: '#34d399', font: { size: 10 } }
+    };
+  } else {
+    delete STATE.chart.options.scales.y2;
+  }
+
+  STATE.chart.data.datasets = datasets;
+  STATE.chart.update();
+}
+
+async function loadChartDataFromDB() {
+  if (!STATE.supabase) return;
+  try {
+    const { data } = await STATE.supabase
+      .from('lecturas')
+      .select('*')
+      .eq('equipo_id', STATE.equipo)
+      .order('created_at', { ascending: true })
+      .limit(200);
+    if (data) { STATE.chartData = data; refreshChart(); }
+  } catch(e) {}
+}
+
+// ===================== CONFIG SAVE =====================
+function saveConfig() {
+  STATE.config.lra_nom = parseFloat(document.getElementById('cfg-lra-nom').value) || 0;
+  STATE.config.rla_nom = parseFloat(document.getElementById('cfg-rla-nom').value) || 0;
+  STATE.config.mcca_nom = parseFloat(document.getElementById('cfg-mcca-nom').value) || 0;
+  STATE.config.tol_warn = parseFloat(document.getElementById('cfg-tol-warn').value) || 10;
+  STATE.config.tol_crit = parseFloat(document.getElementById('cfg-tol-crit').value) || 20;
+  STATE.config.thd_i_max = parseFloat(document.getElementById('cfg-thd-i-max').value) || 15;
+  STATE.config.thd_v_max = parseFloat(document.getElementById('cfg-thd-v-max').value) || 8;
+  STATE.config.cf_max = parseFloat(document.getElementById('cfg-cf-max').value) || 1.8;
+  STATE.config.p_suc_min = parseFloat(document.getElementById('cfg-p-suc-min').value) || 20;
+  STATE.config.p_dis_max = parseFloat(document.getElementById('cfg-p-dis-max').value) || 400;
+  STATE.config.t_dis_max = parseFloat(document.getElementById('cfg-t-dis-max').value) || 80;
+  STATE.config.freq = parseInt(document.getElementById('cfg-freq').value) || 10;
+  STATE.config.sim_var = parseFloat(document.getElementById('cfg-sim-var').value) || 5;
+  STATE.config.sim_base = parseFloat(document.getElementById('cfg-sim-base').value) || 1.0;
+  STATE.config.relay_pin = parseInt(document.getElementById('cfg-relay-pin').value) || 26;
+  STATE.config.relay_active = document.getElementById('cfg-relay-active').checked;
+  STATE.config.mute_min = parseInt(document.getElementById('cfg-mute-min').value) || 30;
+
+  STATE.supabaseUrl = document.getElementById('cfg-sb-url').value.trim();
+  STATE.supabaseKey = document.getElementById('cfg-sb-key').value.trim();
+
+  saveToStorage();
+  updateNominalBadges();
+  document.getElementById('freq-text').textContent = STATE.config.freq + ' s';
+
+  if (STATE.supabaseUrl && STATE.supabaseKey) {
+    initSupabase();
+    if (!STATE.simulatorActive) startPolling();
+  }
+
+  // Subir config a Supabase
+  if (STATE.supabase) uploadConfigToSupabase();
+
+  const ok = document.getElementById('save-ok');
+  ok.classList.add('show');
+  setTimeout(() => ok.classList.remove('show'), 2500);
+}
+
+async function uploadConfigToSupabase() {
+  try {
+    const c = STATE.config;
+    await STATE.supabase.from('configuraciones').upsert([{
+      equipo_id: STATE.equipo,
+      lra_nom: c.lra_nom, rla_nom: c.rla_nom, mcca_nom: c.mcca_nom,
+      tol_warn: c.tol_warn, tol_crit: c.tol_crit,
+      thd_i_max: c.thd_i_max, thd_v_max: c.thd_v_max, cf_max: c.cf_max,
+      p_suc_min: c.p_suc_min, p_dis_max: c.p_dis_max, t_dis_max: c.t_dis_max,
+      freq_lectura: c.freq, relay_active: c.relay_active,
+      relay_pin: c.relay_pin, mute_min: c.mute_min,
+      updated_at: new Date().toISOString()
+    }], { onConflict: 'equipo_id' });
+  } catch(e) { console.error('Config upload error:', e); }
+}
+
+// ===================== PERSONAS =====================
+function openAddPersonaModal() {
+  document.getElementById('modal-persona').classList.add('open');
+}
+
+function addPersona() {
+  const p = {
+    nombre: document.getElementById('p-nombre').value.trim(),
+    apellido: document.getElementById('p-apellido').value.trim(),
+    cargo: document.getElementById('p-cargo').value.trim(),
+    correo: document.getElementById('p-correo').value.trim(),
+    telefono: document.getElementById('p-telefono').value.trim()
+  };
+  if (!p.nombre || !p.correo) { alert('Nombre y correo son obligatorios'); return; }
+  STATE.personas.push(p);
+  saveToStorage();
+  renderPersonas();
+  if (STATE.supabase) uploadPersonaToSupabase(p);
+  closeModal('modal-persona');
+  ['p-nombre','p-apellido','p-cargo','p-correo','p-telefono'].forEach(id => document.getElementById(id).value = '');
+}
+
+async function uploadPersonaToSupabase(p) {
+  try {
+    await STATE.supabase.from('notificaciones').insert([{
+      equipo_id: STATE.equipo,
+      nombre: p.nombre, apellido: p.apellido,
+      cargo: p.cargo, correo: p.correo, telefono: p.telefono
+    }]);
+  } catch(e) {}
+}
+
+function deletePersona(idx) {
+  STATE.personas.splice(idx, 1);
+  saveToStorage();
+  renderPersonas();
+}
+
+function renderPersonas() {
+  const tbody = document.getElementById('personas-tbody');
+  if (STATE.personas.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text3);text-align:center;padding:20px;">No hay personas registradas</td></tr>';
+    return;
+  }
+  tbody.innerHTML = STATE.personas.map((p,i) => `
+    <tr>
+      <td>${p.nombre} ${p.apellido}</td>
+      <td>${p.cargo}</td>
+      <td style="color:var(--cyan3)">${p.correo}</td>
+      <td>${p.telefono}</td>
+      <td><button class="del-btn" onclick="deletePersona(${i})">✕</button></td>
+    </tr>
+  `).join('');
+}
+
+// ===================== EXPORT =====================
+function openExportModal() {
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('exp-fecha-fin').value = today;
+  const weekAgo = new Date(Date.now() - 7*24*3600*1000).toISOString().split('T')[0];
+  document.getElementById('exp-fecha-inicio').value = weekAgo;
+  document.getElementById('modal-export').classList.add('open');
+}
+
+async function exportarCSV() {
+  const fi = document.getElementById('exp-fecha-inicio').value;
+  const ff = document.getElementById('exp-fecha-fin').value;
+  const sel = Array.from(document.getElementById('exp-variables').selectedOptions).map(o => o.value);
+  const allVars = ['i_rms','i_peak','lra','rla','mcca','thd_i','cf_i','v_rms','v_peak','thd_v','cf_v','idx_arranque','p_suc','p_dis','t_suc','t_dis'];
+  const cols = sel.includes('all') ? allVars : sel;
+
+  let rows = STATE.chartData.filter(d => {
+    const dt = d.created_at.split('T')[0];
+    return dt >= fi && dt <= ff;
+  });
+
+  if (rows.length === 0 && STATE.supabase) {
+    const { data } = await STATE.supabase
+      .from('lecturas')
+      .select('*')
+      .eq('equipo_id', STATE.equipo)
+      .gte('created_at', fi + 'T00:00:00')
+      .lte('created_at', ff + 'T23:59:59')
+      .order('created_at', { ascending: true });
+    if (data) rows = data;
+  }
+
+  if (rows.length === 0) { alert('No hay datos para el rango seleccionado'); return; }
+
+  const header = ['fecha_hora', 'equipo_id', ...cols];
+  const csv = [header.join(','),
+    ...rows.map(r => [
+      r.created_at, r.equipo_id || STATE.equipo,
+      ...cols.map(k => r[k] !== undefined ? r[k].toFixed(4) : '')
+    ].join(','))
+  ].join('\n');
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `monitor_${STATE.equipo}_${fi}_${ff}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  closeModal('modal-export');
+}
+
+// ===================== UTILS =====================
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function startClock() { updateClock(); }
+function updateClock() {
+  document.getElementById('dash-clock').textContent = new Date().toLocaleTimeString('es');
+}
+
+let recToday = 0;
+function incrementRecordsToday() {
+  recToday++;
+  document.getElementById('records-today').textContent = recToday;
+}
+</script>
+</body>
+</html>
